@@ -56,7 +56,7 @@ app.use(express.json({ limit: '256kb' }));
 app.use(express.urlencoded({ extended: true, limit: '256kb' }));
 
 // Static route for uploaded media
-app.use('/uploads', express.static(UPLOADS_DIR, { setHeaders: res => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"); } }));
+app.use('/uploads', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.status(503).json({ error: 'Media access unavailable pending ownership controls' }); });
 
 // Logging middleware
 app.use((req: Request, _res: Response, next: NextFunction) => {
@@ -189,6 +189,11 @@ app.post('/api/upload', upload.single('file'), (req: Request, res: Response) => 
 // POSTS CRUD API
 // ============================================================================
 
+function isPublicAuthor(userId: string): boolean {
+  const user = db.getUserById(userId);
+  return Boolean(user && user.status === 'ACTIVE' && user.isPrivate === false);
+}
+
 app.get('/api/posts', (req: Request, res: Response) => {
   const { algorithm, category, tag, userId } = req.query;
   const posts = db.getPosts({
@@ -196,7 +201,7 @@ app.get('/api/posts', (req: Request, res: Response) => {
     category: category as string,
     tag: tag as string,
     userId: userId as string,
-  });
+  }).filter(post => isPublicAuthor(post.userId) && !post.isSubscriberOnly && !post.media.some(media => media.isSubscriberOnly));
   res.json({
     posts,
     algorithm: algorithm || 'for-you',
@@ -698,7 +703,7 @@ app.post('/api/users/:id/unsubscribe', (req: Request, res: Response) => {
 // ============================================================================
 
 app.get('/api/stories', (_req: Request, res: Response) => {
-  res.json({ stories: db.getStories() });
+  res.json({ stories: db.getStories().filter(story => isPublicAuthor(story.userId) && Date.parse(story.expiresAt) > Date.now()) });
 });
 
 app.post('/api/stories', (req: Request, res: Response) => {
@@ -729,7 +734,7 @@ app.post('/api/stories/:id/view', (req: Request, res: Response) => {
 });
 
 app.get('/api/reels', (_req: Request, res: Response) => {
-  res.json({ reels: db.getReels() });
+  res.json({ reels: db.getReels().filter(reel => isPublicAuthor(reel.userId) && !reel.isSubscriberOnly) });
 });
 
 app.post('/api/reels', (req: Request, res: Response) => {
