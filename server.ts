@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import { timingSafeEqual } from 'node:crypto';
 import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import { db, DbMedia, DbPost, DbUser, DbStory, DbReel, DbComment, DbTransaction } from './src/server/db.js';
@@ -57,6 +58,17 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// Operator-only diagnostics; never expose the operator token in browser code.
+app.use('/api/database', (req: Request, res: Response, next: NextFunction) => {
+  const secret = process.env.HUB_OPERATOR_TOKEN;
+  if (!secret || Buffer.byteLength(secret) < 32) { res.status(503).json({ error: 'Operator access unavailable' }); return; }
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const actual = Buffer.from(req.get('authorization') || '');
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) { res.status(401).json({ error: 'Unauthorized' }); return; }
+  res.setHeader('Cache-Control', 'no-store');
+  next();
 });
 
 app.get('/api/database/status', (_req: Request, res: Response) => {
@@ -761,7 +773,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, process.env.HOST || '127.0.0.1', () => {
     console.log(`🚀 MIZIZI SOCIAL Live Full-Stack Server running at http://0.0.0.0:${PORT}`);
     console.log(`📁 Media Upload Storage ready at ${UPLOADS_DIR}`);
     console.log(`💾 Real Database Engine connected (data/mizizi_db.json)`);
