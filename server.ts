@@ -35,11 +35,25 @@ const upload = multer({
   limits: { fileSize: 100 * 1024 * 1024 }, // 100MB limit for 4K video / photos
 });
 
+// Containment: public mutation and private account/billing routes remain disabled
+// until authenticated user ownership and verified payment controls are implemented.
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  const route = req.path.toLowerCase();
+  const readOnly = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
+  if (req.method === 'OPTIONS') { next(); return; }
+  if (!readOnly || /^\/users(?:\/|$)/.test(route) || /^\/payments(?:\/|$)/.test(route)) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(503).json({ error: 'Account and mutation endpoints unavailable pending authorization controls' });
+    return;
+  }
+  next();
+});
+
 // Middleware
 app.disable('x-powered-by');
 app.use(cors({ origin: (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',').map(value => value.trim()) }));
-app.use(express.json({ limit: '100mb' }));
-app.use(express.urlencoded({ extended: true, limit: '100mb' }));
+app.use(express.json({ limit: '256kb' }));
+app.use(express.urlencoded({ extended: true, limit: '256kb' }));
 
 // Static route for uploaded media
 app.use('/uploads', express.static(UPLOADS_DIR, { setHeaders: res => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"); } }));
