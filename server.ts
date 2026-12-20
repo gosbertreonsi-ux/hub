@@ -35,12 +35,13 @@ const upload = multer({
 });
 
 // Middleware
-app.use(cors());
+app.disable('x-powered-by');
+app.use(cors({ origin: (process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',').map(value => value.trim()) }));
 app.use(express.json({ limit: '100mb' }));
 app.use(express.urlencoded({ extended: true, limit: '100mb' }));
 
 // Static route for uploaded media
-app.use('/uploads', express.static(UPLOADS_DIR));
+app.use('/uploads', express.static(UPLOADS_DIR, { setHeaders: res => { res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox"); } }));
 
 // Logging middleware
 app.use((req: Request, _res: Response, next: NextFunction) => {
@@ -63,7 +64,7 @@ app.get('/api/database/status', (_req: Request, res: Response) => {
     status: 'ONLINE',
     connected: true,
     engine: 'MIZIZI_PERSISTENT_ENGINE (PostgreSQL Docker Compatible)',
-    databaseUrl: process.env.DATABASE_URL || 'file://data/mizizi_db.json',
+    databaseConfigured: Boolean(process.env.DATABASE_URL),
     dockerBridgeReady: true,
   });
 });
